@@ -6,7 +6,8 @@ Copyright (C) Javi Dominguez 2021
 """
 
 from contextlib import nullcontext
-from threading import Event, Thread, Timer
+from functools import partial
+from threading import Timer
 from logHandler import log
 import api
 import ctypes
@@ -20,6 +21,7 @@ EVT_objectInside = "Rectangle.event_referenceObjectInsideFrame"
 EVT_objectOverflow = "Rectangle.event_referenceObjectOverflowFrame"
 EVT_insideWindow = "Rectangle.event_rectInsideWindow"
 EVT_overflowWindow = "Rectangle.event_rectOverflowWindow"
+MOVEMENT_IDLE_MS = 75
 
 class Rectangle():
 	""" Class that defines a virtual rectangle on the screen.
@@ -29,18 +31,12 @@ class Rectangle():
 		self._outline = outline
 		self.__location = locationHelper.RectLTWH(top,left,width,height)
 		self.__object = None
-		self.__events = {
-		EVT_object: Event(), # When the reference object changes
-		EVT_objectInside: Event(), # When the reference object goes inside the rectangle
-		EVT_objectOverflow: Event(), # When any part of the reference object is outside the rectangle
-		EVT_insideWindow: Event(), # When the rectangle is contained in the active foreground window
-		EVT_overflowWindow: Event() # When the rectangle sticks out of the active window in the foreground
-		}
-		self.__threads = set()
-
-	def __del__(self):
-		while self.__threads:
-			self.__threads.pop().kill()
+		self.__events = {event: [] for event in (
+			EVT_object, EVT_objectInside, EVT_objectOverflow, EVT_insideWindow, EVT_overflowWindow,
+		)}
+		self._movementTimer = None
+		self._movementBounds = None
+		self._hitTestLocation = None
 
 	def _setLocation(self, location):
 		self.__location = location
@@ -50,6 +46,7 @@ class Rectangle():
 	def fromObject(self, obj):
 		if not hasattr(obj, "location"): raise TypeError("The argument must be an NVDA object")
 		if not isinstance(obj.location,locationHelper.RectLTWH): raise TypeError("The location attribute must be a RectLTWH object")
+		self.cancelPendingMovement()
 		self.__object = obj
 		self._setLocation(self.__delimit_object(obj))
 		return self
@@ -87,83 +84,58 @@ class Rectangle():
 		return wx.Image(self.width, self.height, rgb)
 
 	def moveLeftEdge(self, step=1):
-		check = self.__check_overflows()
 		x, y, w, h = self.__location
 		x = x+step
 		w = w+(-1*step)
 		if x<0:
-			check.set()
 			return None
 		if x > self.__location.right-10:
-			check.set()
 			return None
-		self._setLocation(locationHelper.RectLTWH(x, y, w, h))
-		check.set()
-		self.__hook_object()
+		self._applyMovement(locationHelper.RectLTWH(x, y, w, h))
 		return x
 
 	def moveRightEdge(self, step=1):
-		check = self.__check_overflows()
 		x, y, w, h = self.__location
 		w = w+step
 		if x+w > api.getDesktopObject().location.width:
-			check.set()
 			return None
 		if w < 10:
-			check.set()
 			return None
-		self._setLocation(locationHelper.RectLTWH(x, y, w, h))
-		check.set()
-		self.__hook_object()
+		self._applyMovement(locationHelper.RectLTWH(x, y, w, h))
 		return x+w
 
 	def moveTopEdge(self, step=1):
-		check = self.__check_overflows()
 		x, y, w, h = self.__location
 		y = y+step
 		h = h+(-1*step)
 		if y < 0:
-			check.set()
 			return None
 		if y > self.__location.bottom-10:
-			check.set()
 			return None
-		self._setLocation(locationHelper.RectLTWH(x,y,w,h))
-		check.set()
-		self.__hook_object()
+		self._applyMovement(locationHelper.RectLTWH(x,y,w,h))
 		return y
 
 	def moveBottomEdge(self, step=1):
-		check = self.__check_overflows()
 		x, y, w, h = self.__location
 		h = h+step
 		if h < 10:
-			check.set()
 			return None
 		if y+h > api.getDesktopObject().location.height:
-			check.set()
 			return None
-		self._setLocation(locationHelper.RectLTWH(x, y, w, h))
-		check.set()
-		self.__hook_object()
+		self._applyMovement(locationHelper.RectLTWH(x, y, w, h))
 		return y+h
 
 	def expandOrShrink(self, step=1):
-		check = self.__check_overflows()
 		try:
 			location = api.getDesktopObject().location.intersection(self.__location.expandOrShrink(step))
 		except:
-			check.set()
 			return False
 		if location.width < 10 or location.height < 10:
-			check.set()
 			return False
 		elif location == self.__location:
-			check.set()
 			return False
 		else:
-			self._setLocation(location)
-			check.set()
+			self._applyMovement(location, followObject=False)
 			return True
 
 	def ratioObjectFrame(self, obj):
@@ -179,7 +151,7 @@ class Rectangle():
 		return (self.__location.width*self.__location.height)/(objloc.width*objloc.height)
 
 	def isObjectInsideRectangle(self, obj=None):
-		if not obj: obj = self.__object
+		if obj is None: obj = self.object
 		if not hasattr(obj, "location"): raise TypeError("The argument must be an NVDA object")
 		if not isinstance(obj.location,locationHelper.RectLTWH): raise TypeError("The location attribute must be a RectLTWH object")
 		return self.__location.isSuperset(self.__delimit_object(obj))
@@ -188,74 +160,110 @@ class Rectangle():
 		return self.__delimit_object(api.getForegroundObject()).isSuperset(self.__location)
 
 	def adjustToObject(self):
-		if not self.__object: return False
-		self._setLocation(self.__delimit_object(self.__object))
+		bounds = self._movementBoundsFor(self.object)
+		if bounds is None:
+			return False
+		self._setLocation(bounds)
 		return True
 
 	def bind(self, event, func, *args, **kwargs):
-		""" Binds an event with a function that will be executed when the event set. """
-		if event not in self.__events: raise TypeError("unexpected type. The first argument expected a valid rectangle event.")
-		if not hasattr(func, "__call__"): raise TypeError("Unexpected type. The second argument expected a function or a callable object.")
-		thread = EventHandler(self.__events[event], func, *args, **kwargs)
-		thread.setName(event)
-		self.__events[event].clear()
-		thread.start()
-		self.__threads.add(thread)
+		"""Register a callback for a rectangle or reference-object transition."""
+		if event not in self.__events: raise TypeError("Unexpected rectangle event")
+		if not callable(func): raise TypeError("Expected a callable")
+		self.__events[event].append(partial(func, *args, **kwargs))
 
-	def __hook_object(self):
-		""" Find the most appropriate object to be the reference object for the rectangle.
-		It will be the most centered object, in the foreground and occupying a larger area. """
-		x, y = self.__location.center
-		obj = api.getDesktopObject().objectFromPoint(x,y)
-		if not self.__object or (
-		obj != self.__object and\
-		self.ratioObjectFrame(obj) >= self.ratioObjectFrame(self.__object)) or (
-		obj != self.__object and self.isObjectInsideRectangle(obj) and not self.isObjectInsideRectangle()):
-			self.__object = obj
-			self.__events[EVT_object].set()
+	def _notify(self, event):
+		for callback in self.__events[event]:
+			callback()
+
+	def __hook_object(self, location):
+		"""Prefer a centered object with at least as much overlap, or one fully inside."""
+		obj = api.getDesktopObject().objectFromPoint(*location.center)
+		if obj is None or obj == self.__object:
+			return
+		candidate = self.__delimit_object(obj)
+		if candidate is None:
+			return
+		current = self._movementBoundsFor(self.__object)
+		if current is not None:
+			newOverlap = location.intersection(candidate)
+			oldOverlap = location.intersection(current)
+			if (newOverlap.width * newOverlap.height < oldOverlap.width * oldOverlap.height
+				and not (location.isSuperset(candidate) and not location.isSuperset(current))):
+				return
+		self.__object = obj
+		self._notify(EVT_object)
 
 	def __delimit_object(self, obj):
-		""" Set  the limits of the object taking into account only the part included  in its successive container objects.
-		The part that is outside these limits will most likely not be displayed on the screen..
-		Returns an object locationHelper.RectLTWH. """
-		if not hasattr(obj, "location"): raise TypeError("The argument must be an NVDA object")
-		if not isinstance(obj.location,locationHelper.RectLTWH): raise TypeError("The location attribute must be a RectLTWH object")
-		location = obj.location
+		"""Clip an object's screen bounds to its successive containers."""
+		location = getattr(obj, "location", None)
+		if location is None:
+			return None
+		if not isinstance(location, locationHelper.RectLTWH):
+			raise TypeError("The location attribute must be a RectLTWH object")
 		while obj:
 			obj = obj.container
-			if obj and hasattr(obj, "location") and obj.location != (0,0,0,0):
-				location = location.intersection(obj.location)
+			bounds = getattr(obj, "location", None)
+			if bounds and bounds != (0,0,0,0):
+				location = location.intersection(bounds)
 		return location
 
-	def __check_overflows(self):
-		""" Save the state of the object and the window with respect to the rectangle,
-		then it starts a thread that will wait for the termination of the method that called it, when it receives the signal it will check if the states have changed and it will set the corresponding events.
-		Returns an event that is received by the method that called it, which will set it when necessary which will send the signal to start the thread. """
-		ev = Event()
-		obj = self.__object
-		insideObject = self.isObjectInsideRectangle()
-		insideWindow = self.isRectangleInsideTheWindow()
-		def check():
-			ev.wait(1.0)
-			if not ev.isSet:
-			# If it get here because  timeout was exceeded, it exits without doing anything.
-				return
-			if self.__object != obj: return
-			curInsideObject = self.isObjectInsideRectangle()
-			if (insideObject, curInsideObject) == (True, False):
-				self.__events[EVT_objectOverflow].set()
-			elif (insideObject, curInsideObject) == (False, True):
-				self.__events[EVT_objectInside].set()
-			curInsideWindow = self.isRectangleInsideTheWindow()
-			if (insideWindow, curInsideWindow) == (True, False):
-				self.__events[EVT_overflowWindow].set()
-			elif (insideWindow, curInsideWindow) == (False, True):
-				self.__events[EVT_insideWindow].set()
-		Thread(target=check).start()
-		return ev
+	def _movementBoundsFor(self, obj):
+		try:
+			return self.__delimit_object(obj)
+		except Exception:
+			# A disappearing accessible object must not prevent a keyboard adjustment.
+			log.debugWarning("Could not read screenshot movement bounds", exc_info=True)
+			return None
+
+	def _applyMovement(self, location, *, followObject=True):
+		previous = self.__location
+		self._setLocation(location)
+		if self._movementTimer is None:
+			# Only the first accepted step needs the two accessibility bounds.
+			self._movementBounds = (
+				self._movementBoundsFor(self.__object),
+				self._movementBoundsFor(api.getForegroundObject()),
+			)
+			self._movementTimer = wx.PyTimer(partial(self._onMovementIdle, self._movementBounds))
+		self._movementTimer.StartOnce(MOVEMENT_IDLE_MS)
+		if followObject:
+			# Symmetric resizing checks boundaries but does not choose a new reference.
+			self._hitTestLocation = location
+		obj, window = self._movementBounds
+		if obj is not None:
+			inside = location.isSuperset(obj)
+			if previous.isSuperset(obj) != inside:
+				self._notify(EVT_objectInside if inside else EVT_objectOverflow)
+		if window is not None:
+			inside = window.isSuperset(location)
+			if window.isSuperset(previous) != inside:
+				self._notify(EVT_insideWindow if inside else EVT_overflowWindow)
+
+	def _onMovementIdle(self, bounds):
+		# Ignore callbacks for bursts that have been canceled or flushed.
+		if self._movementBounds is bounds:
+			self.flushPendingMovement()
+
+	def cancelPendingMovement(self):
+		if self._movementTimer is not None:
+			self._movementTimer.Stop()
+			self._movementTimer = None
+		self._movementBounds = None
+		self._hitTestLocation = None
+
+	def flushPendingMovement(self):
+		location = self._hitTestLocation
+		self.cancelPendingMovement()
+		if location is not None:
+			try:
+				self.__hook_object(location)
+			except Exception:
+				log.debugWarning("Could not update the screenshot reference object", exc_info=True)
 
 	@property
 	def object(self):
+		self.flushPendingMovement()
 		return self.__object
 
 	@property
@@ -301,26 +309,3 @@ class Rectangle():
 	@property
 	def bottomRight(self):
 		return self.__location.bottomRight
-
-class EventHandler(Thread):
-	""" Thread that listens for an event and executes a function each time it receives the signal. """
-
-	def __init__(self, event, func, *args, **kwargs):
-		self.__event = event
-		self.__action = func
-		self.__args = args
-		self.__kwargs = kwargs
-		self.__flag = True
-		super(EventHandler, self).__init__()
-		self.daemon = True
-
-	def run(self):
-		while self.__flag:
-			self.__event.wait()
-			if self.__flag:
-				self.__action(*self.__args, **self.__kwargs)
-			self.__event.clear()
-
-	def kill(self):
-		self.__flag = False
-		self.__event.set()
