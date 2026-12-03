@@ -54,7 +54,7 @@ Al modificar el tamaño del rectángulo el objeto de referencia puede cambiar. S
 
 #### OCR
 
-Pressing R will recognize the text included in the rectangle. This may not work in some circumstances, for example if the rectangle is too small or if the Bluetooth audio plugin is installed (there is a rare incompatibility).
+Al pulsar R, se reconocerá el texto contenido en el rectángulo. Es posible que esta función no esté disponible en determinadas circunstancias, por ejemplo, si el rectángulo es demasiado pequeño o si está instalado el complemento Bluetooth Audio (existe una incompatibilidad poco frecuente).
 
 #### Capturar la imagen
 
@@ -73,6 +73,8 @@ En las preferencias de NVDA, opciones, se pueden configurar los siguienhtes ajus
 * La carpeta donde se guardarán los archivos. Por defecto la carpeta de documentos del usuario.
 * El formato del archivo de imagen.
 * Si se debe o no ampliar la imagen capturada. La escala se calcula en función del tamaño del rectángulo y de la pantalla. Las imágenes pequeñas se ampliarán más, a un máximo de 4x, y las mayores sólo hasta el límite de la pantalla.
+* **Mostrar un contorno alrededor del área de captura** muestra un borde amarillo y negro mientras el asistente está abierto. El borde sigue la selección a medida que encuadras los objetos o cambias el tamaño del rectángulo. Se oculta durante las capturas, incluidas las copias al portapapeles y el reconocimiento de texto mediante OCR. Esta opción está desactivada de forma predeterminada.
+* **Oscurecimiento del escritorio fuera del área de captura (%)** oscurece el escritorio situado fuera del contorno. El valor predeterminado es 0 %. Con un valor del 100 %, el escritorio circundante se vuelve negro. El área seleccionada y su borde mantienen su brillo normal.
 * La acción después de guardar (nada, abrir la carpeta o abrir el archivo).
 * La cantidad de píxeles de cada movimiento.
 

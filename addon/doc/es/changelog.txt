@@ -1,0 +1,13 @@
+Novedades en 2026.3
+
+- Corregidas las coordenadas X/Y intercambiadas al capturar, copiar al portapapeles o usar OCR.
+- Corregidos los canales de color rojo y azul y eliminada la transparencia accidental.
+- Las extensiones de los archivos guardados ahora están siempre en minúsculas.
+- Añadida una opción para mostrar un contorno amarillo y negro alrededor del área de captura.
+- El contorno no afecta al foco ni a la entrada del ratón y se oculta durante las capturas.
+- Añadida la posibilidad de oscurecer el escritorio fuera del área de captura, configurable de 0 % a 100 %.
+- Evitadas las copias repetidas al mantener pulsada la tecla `C`; ahora se copia una vez por pulsación.
+- Mejorado el rendimiento al modificar los bordes con el teclado en interfaces complejas.
+- Corregido el problema que impedía realizar capturas directas sin entrar en la capa de órdenes de teclado.
+
+Mi agradecimiento a [ip3rfra](https://github.com/ip3rfra) por sus contribuciones.

@@ -25,9 +25,9 @@ addon_info = {
 	# Translators: Long description to be shown for this add-on on add-on information from add-ons manager
 	"addon_description": _("""Provides an wizard to take screenshots."""),
 	# version
-	"addon_version": "2026.2.0",
+	"addon_version": "2026.3.0",
 	# Author(s)
-	"addon_author": "Javi Domínguez <fjavids@gmail.com>",
+	"addon_author": "Javi Domínguez <fjavids@gmail.com>, ip3rfra <https://github.com/ip3rfra>",
 	# URL for the add-on documentation support
 	"addon_url": "https://github.com/javidominguez/screenshots",
 	# URL for the add-on repository where the source code can be found
