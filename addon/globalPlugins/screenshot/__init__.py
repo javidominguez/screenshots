@@ -17,7 +17,7 @@ from datetime import datetime
 from functools import wraps
 from keyboardHandler import KeyboardInputGesture, trappedKeys
 from subprocess import Popen
-from threading import Event, Thread, Timer
+from threading import Thread, Timer
 from time import sleep
 from tones import beep, nvwave
 import addonHandler
@@ -107,6 +107,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._actualizador = ActualizadorRecursos("javidominguez", "screenshots", rama="master", intervalo_horas=12)
 
 	def terminate(self):
+		self.rectangle.cancelPendingMovement()
 		self._destroyOutline()
 		self._actualizador.detener()
 		try:
@@ -175,6 +176,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._outline = None
 
 	def finish(self):
+		self.rectangle.cancelPendingMovement()
 		self._destroyOutline()
 		self.toggling = False
 		self.clearGestureBindings()
@@ -367,6 +369,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.oldRectangles.isEmpty():
 			self.script_wrongGesture(None)
 			return
+		self.rectangle.cancelPendingMovement()
 		self.rectangle = self.oldRectangles.pop()
 		if self._outline is not None:
 			self._outline.showFor(self.rectangle.location)
@@ -488,7 +491,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_expandUpward(self, gesture):
 		p = self.rectangle.moveTopEdge(-1*int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the top edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Top edge moved to"),
@@ -499,7 +502,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_shrinkAbove(self, gesture):
 		p = self.rectangle.moveTopEdge(int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the top edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Top edge moved to"),
@@ -510,7 +513,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_expandLeftward(self, gesture):
 		p = self.rectangle.moveLeftEdge(-1*int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the left edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Left edge moved to"),
@@ -521,7 +524,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_shrinkLeft(self, gesture):
 		p = self.rectangle.moveLeftEdge(int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the left edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Left edge moved to"),
@@ -532,7 +535,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_expandBottomward(self, gesture):
 		p = self.rectangle.moveBottomEdge(int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the bottom edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Bottom edge moved to"),
@@ -543,7 +546,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_shrinkBottom(self, gesture):
 		p = self.rectangle.moveBottomEdge(-1*int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the bottom edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Bottom edge moved to"),
@@ -554,7 +557,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_expandRightward(self, gesture):
 		p = self.rectangle.moveRightEdge(int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the right edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Right edge moved to"),
@@ -565,7 +568,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_shrinkRight(self, gesture):
 		p = self.rectangle.moveRightEdge(-1*int(config.conf.profiles[0]["screenshots"]["step"]))
-		if p:
+		if p is not None:
 			ui.message("{msg} {point}".format(
 			# Translators: Message informing that the right edge has been moved.
 			msg="" if self.lastGesture==gesture.identifiers else _("Right edge moved to"),
@@ -612,12 +615,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self.script_wrongGesture(None)
 
 	def script_OCR(self, gesture):
+		obj = self.rectangle.object
 		l, t, w, h = self.rectangle.location
 		self.recognizer._onResult = None
 		bm = self.rectangle.getRGBQUAD_Array()
 		imgInfo = RecogImageInfo.createFromRecognizer(l, t, w, h, self.recognizer)
 		def onResult(r):
-			ui.message(r.makeTextInfo(self.rectangle.object, "all").text)
+			ui.message(r.makeTextInfo(obj, "all").text)
 		try:
 			self.recognizer.recognize(bm, imgInfo, onResult)
 		except:
